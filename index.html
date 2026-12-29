@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Belajar Braille Latin</title>
+<style>
+:root{--bg:#eef2f6;--card:#fff;--ink:#14233b;--accent:#1d5fd0;--off:#c5ceda;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#101826;--card:#1a2538;--ink:#eef2f8;--accent:#8ab4ff;--off:#3b4a63;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.6 Verdana,sans-serif}
+main{max-width:640px;margin:auto;padding:20px}
+h1{line-height:1.2;margin-bottom:4px}
+section{margin-top:32px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.huruf{background:var(--card);border-radius:10px;padding:10px;text-align:center}
+.sel{display:inline-grid;grid-template-columns:repeat(2,14px);grid-template-rows:repeat(3,14px);grid-auto-flow:column;gap:6px}
+.sel i{border-radius:50%;background:var(--off)}
+.sel i.on{background:var(--accent)}
+input,button{font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--off);border-radius:8px;padding:10px}
+input{width:100%}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent)}
+#hasil{font-size:40px;word-break:break-word;min-height:64px}
+#soal .sel{grid-template-columns:repeat(2,28px);grid-template-rows:repeat(3,28px);gap:12px}
+#pilihan{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+#pilihan button{min-width:64px}
+</style>
+</head>
+<body>
+<main>
+<h1>Belajar braille Latin</h1>
+<p>Satu huruf braille terdiri dari maksimal 6 titik. Titik 1-2-3 ada di kolom kiri (atas ke bawah), titik 4-5-6 di kolom kanan.</p>
+
+<section>
+<h2>Huruf A sampai Z</h2>
+<div class="grid" id="daftar"></div>
+</section>
+
+<section>
+<h2>Angka</h2>
+<p>Angka memakai pola huruf a sampai j, diawali tanda angka (titik 3 4 5 6).</p>
+<div class="grid" id="angka"></div>
+</section>
+
+<section>
+<h2>Tanda baca dan tanda khusus</h2>
+<div class="grid" id="tanda"></div>
+</section>
+
+<section>
+<h2>Ubah tulisan ke braille</h2>
+<label for="teks">Ketik kata atau kalimat</label>
+<input id="teks" value="Saya punya 25 buku, kamu?">
+<p id="hasil" aria-live="polite"></p>
+</section>
+
+<section>
+<h2>Kuis 10 soal</h2>
+<p>Huruf dan tanda baca.</p>
+<p id="info" aria-live="polite"></p>
+<div id="soal"></div>
+<div id="pilihan"></div>
+</section>
+</main>
+<script>
+const titik={a:"1",b:"12",c:"14",d:"145",e:"15",f:"124",g:"1245",h:"125",i:"24",j:"245",k:"13",l:"123",m:"134",n:"1345",o:"135",p:"1234",q:"12345",r:"1235",s:"234",t:"2345",u:"136",v:"1236",w:"2456",x:"1346",y:"13456",z:"1356"};
+const huruf=Object.keys(titik);
+const $=id=>document.getElementById(id);
+const sel=h=>`<span class="sel" role="img" aria-label="titik ${titik[h].split("").join(" ")}">${[1,2,3,4,5,6].map(n=>`<i class="${titik[h].includes(n)?"on":""}"></i>`).join("")}</span>`;
+
+$("daftar").innerHTML=huruf.map(h=>`<div class="huruf"><b>${h.toUpperCase()}</b><br>${sel(h)}</div>`).join("");
+
+const tanda={".":"256",",":"2",";":"23",":":"25","?":"236","!":"235","-":"36","'":"3","(":"2356",")":"2356"};
+const angka="1234567890",ja="abcdefghij";
+Object.assign(titik,tanda);
+const unicode=d=>String.fromCharCode(0x2800+[...d].reduce((s,n)=>s+(1<<(n-1)),0));
+const kartu=(label,isi)=>`<div class="huruf"><b>${label}</b><br>${isi}</div>`;
+$("angka").innerHTML=[...angka].map((n,i)=>kartu(n,sel(ja[i]))).join("");
+titik.angka="3456";titik.kapital="6";titik.kutipBuka="236";titik.kutipTutup="356";
+$("tanda").innerHTML=[...Object.keys(tanda).map(t=>kartu(t,sel(t))),kartu("Tanda angka",sel("angka")),kartu("Huruf kapital",sel("kapital")),kartu("Kutip buka",sel("kutipBuka")),kartu("Kutip tutup",sel("kutipTutup"))].join("");
+
+function ubah(teks){
+  let kutip=false;
+  return teks.replace(/[\u201c\u201d]/g,'"').replace(/\u2019/g,"'").split(" ").map(kata=>{
+    let hasil="",modeAngka=false;
+    const semuaKapital=/^[^a-z]*[A-Z][^a-z]*[A-Z][^a-z]*$/.test(kata);
+    if(semuaKapital)hasil+=unicode("6")+unicode("6");
+    for(const c of kata){
+      if(angka.includes(c)){
+        if(!modeAngka)hasil+=unicode("3456");
+        modeAngka=true;hasil+=unicode(titik[ja[angka.indexOf(c)]]);continue;
+      }
+      if(!(modeAngka&&(c==="."||c===",")))modeAngka=false;
+      if(c==='"'){hasil+=unicode(kutip?"356":"236");kutip=!kutip;continue;}
+      const k=c.toLowerCase();
+      if(huruf.includes(k)){
+        if(c!==k&&!semuaKapital)hasil+=unicode("6");
+        hasil+=unicode(titik[k]);
+      }else if(tanda[c])hasil+=unicode(tanda[c]);
+    }
+    return hasil;
+  }).join(" ");
+}
+$("teks").oninput=()=>$("hasil").textContent=ubah($("teks").value);
+$("teks").oninput();
+
+let nomor=0,skor=0,jawaban;
+const acak=a=>a[Math.floor(Math.random()*a.length)];
+function soalBaru(pesan){
+  if(nomor===10){
+    $("info").textContent=`${pesan} Selesai! Skor kamu ${skor} dari 10.`;
+    $("soal").innerHTML="";
+    $("pilihan").innerHTML="<button>Ulangi kuis</button>";
+    $("pilihan").firstChild.onclick=()=>{nomor=skor=0;soalBaru("")};
+    return;
+  }
+  nomor++;
+  const bank=[...huruf,...Object.keys(tanda).filter(t=>t!==")"&&t!=="(")];
+  jawaban=acak(bank);
+  const opsi=new Set([jawaban]);
+  while(opsi.size<4)opsi.add(acak(bank));
+  $("info").textContent=`${pesan} Soal ${nomor}: simbol apakah ini?`;
+  $("soal").innerHTML=sel(jawaban).replace(/aria-label="[^"]*"/,`aria-label="titik ${[...titik[jawaban]].join(" ")}"`);
+  $("pilihan").innerHTML="";
+  [...opsi].sort().forEach(o=>{
+    const b=document.createElement("button");
+    b.textContent=o.toUpperCase();
+    b.onclick=()=>{
+      const benar=o===jawaban;
+      if(benar)skor++;
+      soalBaru(benar?"Benar.":`Salah, jawabannya ${jawaban.toUpperCase()}.`);
+    };
+    $("pilihan").appendChild(b);
+  });
+}
+soalBaru("");
+</script>
+</body>
+</html>
