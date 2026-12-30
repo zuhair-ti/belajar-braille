@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kawan Braille</title>
+<style>
+:root{--bg:#fff;--soft:#eaf2ff;--ink:#0b2545;--blue:#1456c4;--on:#fff;color-scheme:light}
+:root.kontras{--bg:#000;--soft:#000;--ink:#ffea00;--blue:#ffea00;--on:#000;color-scheme:dark}
+*{box-sizing:border-box}
+html.besar{font-size:130%}
+body{margin:0;background:var(--bg);color:var(--ink);font:1.1rem/1.6 Verdana,sans-serif}
+header,main{max-width:600px;margin:auto;padding:12px 16px}
+header{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+button,input{font:inherit;border:2px solid var(--blue);border-radius:10px;padding:10px 14px;background:var(--bg);color:var(--ink)}
+button{cursor:pointer}
+button.utama,button[aria-pressed=true]{background:var(--blue);color:var(--on)}
+:focus,:focus-visible{outline:5px solid #00a63e;outline-offset:2px}
+button:active{outline:5px solid #00a63e}
+input{width:100%}
+.menu{display:grid;gap:12px}
+.baris{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.kartu{background:var(--soft);border:2px solid var(--blue);border-radius:12px;padding:12px;text-align:center;margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.sel{display:inline-grid;grid-template:repeat(3,18px)/repeat(2,18px);grid-auto-flow:column;gap:7px;margin:6px}
+.sel i{border:2px solid var(--blue);border-radius:50%}
+.sel i.on{background:var(--blue)}
+#tombol{display:grid;grid-template:repeat(3,76px)/repeat(2,76px);grid-auto-flow:column;gap:14px;justify-content:center}
+#tombol button{border-radius:50%;font-weight:bold}
+pre{white-space:pre-wrap;text-align:center}
+#hasil{font-size:2.4rem;word-break:break-word}
+</style>
+</head>
+<body>
+<header>
+<button id="kembali">Kembali</button>
+<span><button id="besar" aria-pressed="false">Teks besar</button> <button id="kontras" aria-pressed="false">Kontras</button></span>
+</header>
+<main id="isi"></main>
+<p id="status" role="status" style="max-width:600px;margin:auto;padding:0 16px 24px;font-weight:bold"></p>
+<script>
+const $=id=>document.getElementById(id);
+const huruf={a:"1",b:"12",c:"14",d:"145",e:"15",f:"124",g:"1245",h:"125",i:"24",j:"245",k:"13",l:"123",m:"134",n:"1345",o:"135",p:"1234",q:"12345",r:"1235",s:"234",t:"2345",u:"136",v:"1236",w:"2456",x:"1346",y:"13456",z:"1356"};
+const tanda={".":["256","titik"],",":["2","koma"],";":["23","titik koma"],":":["25","titik dua"],"?":["236","tanda tanya"],"!":["235","tanda seru"],"-":["36","tanda hubung"],"'":["3","apostrof"]};
+const item=(id,nama,dots,awal="")=>({id,nama,dots,awal});
+const semua={
+Huruf:Object.entries(huruf).map(([k,d])=>item(k,"huruf "+k.toUpperCase(),d)),
+Angka:[..."1234567890"].map((n,i)=>item(n,"angka "+n,Object.values(huruf)[i],"3456")),
+"Tanda baca":[...Object.entries(tanda).map(([k,[d,n]])=>item(k,n,d)),item("kapital","tanda huruf kapital","6"),item("noangka","tanda angka","3456")]
+};
+const kelompok=[];
+for(const[jenis,a]of Object.entries(semua))for(let i=0;i<a.length;i+=5){const g=a.slice(i,i+5);kelompok.push({jenis,nama:jenis+": "+g.map(x=>x.nama.replace(/^(huruf|angka) /,"")).join(", "),isi:g})}
+
+let nama="",data={},pilih=0,mode="",antre=[],kini,salah=0,titik=new Set(),selesai=false,layar;
+const simpanan={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const kunci=()=>"kawan:"+nama.toLowerCase();
+function muat(){try{data=JSON.parse(simpanan.get(kunci()))||{}}catch(e){data={}}}
+const acak=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
+const sebut=d=>"titik "+[...d].join(" ");
+const sel=d=>`<span class="sel" role="img" aria-label="${sebut(d)}">${[1,2,3,4,5,6].map(n=>`<i class="${d.includes(n)?"on":""}"></i>`).join("")}</span>`;
+const gambar=x=>(x.awal?sel(x.awal):"")+sel(x.dots);
+const lafal=x=>x.nama+", "+(x.awal?"tanda angka "+sebut(x.awal)+", lalu ":"")+sebut(x.dots);
+function suara(t){if(!window.speechSynthesis){$("status").textContent="Suara tidak didukung di perangkat ini.";return}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="id-ID";u.rate=.9;speechSynthesis.speak(u)}
+const info=t=>{$("status").textContent="";setTimeout(()=>$("status").textContent=t,50)};
+function tampil(judul,html,nm){
+  layar=nm;$("status").textContent="";
+  $("isi").innerHTML=`<h1 tabindex="-1">${judul}</h1>${html}`;
+  $("kembali").hidden=nm==="masuk"||nm==="beranda";
+  const h=$("isi").querySelector("h1");setTimeout(()=>h.isConnected&&h.focus(),150);
+}
+const klik=(id,f)=>$(id).onclick=f;
+const tombolMenu=(arr)=>{$("menu").innerHTML="";arr.forEach(([t,f],i)=>{const b=document.createElement("button");b.textContent=t;if(!i)b.className="utama";b.onclick=f;$("menu").append(b)})};
+
+const riwayat=[masuk];let pos=0;
+function buka(f){riwayat.length=pos+1;riwayat.push(f);pos++;history.pushState({p:pos},"");f()}
+function ganti(f){riwayat[pos]=f;f()}
+window.addEventListener("popstate",e=>{if(window.speechSynthesis)speechSynthesis.cancel();pos=e.state&&riwayat[e.state.p]?e.state.p:0;riwayat[pos]()});
+function masuk(){
+  tampil("Kawan Braille",`<label for="nama">Namamu (boleh dikosongkan)</label><input id="nama" autocomplete="off"><div class="baris"><button class="utama" id="mulai">Mulai</button></div>`,"masuk");
+  const go=()=>{nama=$("nama").value.trim();muat();buka(beranda)};
+  klik("mulai",go);$("nama").onkeydown=e=>{if(e.key==="Enter")go()};
+}
+const kuasai=x=>data[x.id]?.b&&data[x.id]?.t;
+const ringkas=j=>`${j}: ${semua[j].filter(kuasai).length} dari ${semua[j].length} sudah dikuasai`;
+function beranda(){
+  tampil("Halo, <span id='sapa'></span>!",`<p>${ringkas("Huruf")}</p><div class="menu" id="menu"></div>`,"beranda");
+  $("sapa").textContent=nama||"Kawan";
+  const next=Math.max(0,kelompok.findIndex(g=>!g.isi.every(kuasai)));
+  tombolMenu([["Lanjutkan belajar",()=>buka(()=>belajar(next))],["Belajar",()=>buka(()=>daftar("belajar"))],["Latihan Baca",()=>buka(()=>daftar("baca"))],["Latihan Tulis",()=>buka(()=>daftar("tulis"))],["Ubah Teks",()=>buka(ubahLayar)],["Perkembangan",()=>buka(kembang)]]);
+}
+function daftar(m){
+  tampil({belajar:"Belajar",baca:"Latihan Baca",tulis:"Latihan Tulis"}[m],`<p>Pilih materi.</p><div class="menu" id="menu"></div>`,"daftar");
+  tombolMenu(kelompok.map((g,i)=>[g.nama,()=>buka(()=>m==="belajar"?belajar(i):latihan(i,m))]));
+}
+function belajar(i){
+  pilih=i;const g=kelompok[i];
+  tampil(g.nama,`<div class="grid">${g.isi.map((x,n)=>`<div class="kartu"><h2>${x.nama}</h2>${gambar(x)}<br><button data-n="${n}" aria-label="Dengarkan ${x.nama}">Dengarkan</button></div>`).join("")}</div><div class="baris"><button class="utama" id="lb">Latihan Baca</button><button id="lt">Latihan Tulis</button></div>`,"sub");
+  $("isi").querySelectorAll("[data-n]").forEach(b=>b.onclick=()=>suara(lafal(g.isi[b.dataset.n])));
+  klik("lb",()=>buka(()=>latihan(i,"baca")));klik("lt",()=>buka(()=>latihan(i,"tulis")));
+}
+function latihan(i,m){pilih=i;mode=m;antre=acak([...kelompok[i].isi]);soal()}
+function ulang(m){const i=pilih;ganti(()=>latihan(i,m))}
+function nilai(tanpaBantuan){if(tanpaBantuan){(data[kini.id]??={})[mode==="baca"?"b":"t"]=1;simpanan.set(kunci(),JSON.stringify(data))}}
+function lanjut(){
+  selesai=true;
+  $("aksi").innerHTML=`<button class="utama" id="next">Soal berikutnya</button>`;
+  klik("next",soal);$("next").focus();
+}
+function benar(){nilai(!salah);info("Benar. "+lafal(kini));lanjut()}
+function keliru(petunjuk){
+  if(++salah<2){info("Belum tepat. "+petunjuk+" Coba lagi.");return}
+  antre.push(kini);info("Jawabannya: "+lafal(kini)+". Soal ini akan muncul lagi.");lanjut();
+}
+function soal(){
+  kini=antre.shift();salah=0;selesai=false;titik=new Set();
+  if(!kini){tampil("Latihan selesai",`<p>${ringkas(kelompok[pilih].jenis)}.</p><div class="menu" id="menu"></div>`,"sub");tombolMenu([["Ulangi",()=>ulang(mode)],[mode==="baca"?"Latihan Tulis":"Latihan Baca",()=>ulang(mode==="baca"?"tulis":"baca")],["Beranda",()=>history.go(1-pos)]]);return}
+  if(mode==="baca"){
+    tampil("Simbol apakah ini?",`<div class="kartu">${gambar(kini)}</div><div class="baris"><button id="dengar">Dengarkan soal</button></div><div class="menu" id="menu"></div><div class="baris" id="aksi"></div>`,"sub");
+    const g=semua[kelompok[pilih].jenis];
+    const opsi=acak([kini,...acak(g.filter(x=>x.dots!==kini.dots)).slice(0,3)]);
+    tombolMenu(opsi.map(o=>[o.nama,()=>{if(selesai)return;o===kini?benar():keliru("Perhatikan lagi posisi titiknya.")}]));
+    $("menu").firstChild.className="";
+    klik("dengar",()=>suara((kini.awal?sebut(kini.awal)+", lalu ":"")+sebut(kini.dots)));
+  }else{
+    const perintah="Tulis "+kini.nama+(kini.awal?", selnya saja tanpa tanda angka":"");
+    tampil(perintah,`<div id="tombol" role="application" aria-label="Enam titik braille. Tekan angka 1 sampai 6, lalu Enter untuk periksa">${[1,2,3,4,5,6].map(n=>`<button data-t="${n}" aria-pressed="false" aria-label="titik ${n}">${n}</button>`).join("")}</div><div class="baris" id="aksi"><button class="utama" id="cek">Periksa</button><button id="hapus">Hapus</button><button id="dengar">Dengarkan soal</button></div>
+<details class="kartu"><summary>Catatan posisi titik</summary><pre aria-hidden="true">MEMBACA    MENULIS (reglet)
+(1) (4)    (4) (1)
+(2) (5)    (5) (2)
+(3) (6)    (6) (3)</pre><p>Membaca: dari kiri ke kanan. Titik 1 di kiri atas; titik 1, 2, 3 di kiri dan 4, 5, 6 di kanan.</p><p>Menulis dengan reglet: dari kanan ke kiri. Titik 1 di kanan atas; titik 1, 2, 3 di kanan dan 4, 5, 6 di kiri.</p><p>Latihan di web ini memakai posisi membaca.</p></details>`,"tulis");
+    $("tombol").querySelectorAll("button").forEach(b=>b.onclick=()=>tekan(b.dataset.t));
+    klik("cek",periksa);klik("hapus",()=>{if(!selesai)[...titik].forEach(tekan)});klik("dengar",()=>suara(perintah));
+  }
+}
+function tekan(n){
+  if(selesai)return;
+  titik.has(n)?titik.delete(n):titik.add(n);
+  $("tombol").querySelector(`[data-t="${n}"]`).setAttribute("aria-pressed",titik.has(n));
+}
+function periksa(){
+  if(selesai)return;
+  if(!titik.size){info("Belum ada titik yang dinyalakan.");return}
+  const kurang=[...kini.dots].filter(n=>!titik.has(n)),lebih=[...titik].filter(n=>!kini.dots.includes(n));
+  if(!kurang.length&&!lebih.length)return benar();
+  keliru(kurang.length?`Ada ${kurang.length} titik yang belum dinyalakan.`:`Ada ${lebih.length} titik yang kelebihan.`);
+}
+document.addEventListener("keydown",e=>{
+  if(layar!=="tulis"||selesai||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(/^[1-6]$/.test(e.key)){e.preventDefault();tekan(e.key);info("Titik "+e.key+(titik.has(e.key)?" aktif":" mati"))}
+  else if(e.key==="Enter"&&(e.target.tagName!=="BUTTON"||e.target.dataset.t)&&e.target.tagName!=="SUMMARY"){e.preventDefault();periksa()}
+});
+
+const unicode=d=>String.fromCharCode(0x2800+[...d].reduce((s,n)=>s+(1<<(n-1)),0));
+function sandi(teks){
+  let kutip=false;const hasil=[];
+  for(const kata of teks.replace(/[\u201c\u201d]/g,'"').replace(/\u2019/g,"'").split(/\s+/)){
+    const kapital=/^[^a-z]*[A-Z][^a-z]*[A-Z][^a-z]*$/.test(kata);let angka=false;const s=kapital?["6","6"]:[];
+    for(const c of kata){
+      if(/[0-9]/.test(c)){if(!angka)s.push("3456");angka=true;s.push(semua.Angka["1234567890".indexOf(c)].dots);continue}
+      if(!(angka&&(c==="."||c===",")))angka=false;
+      const k=c.toLowerCase();
+      if(huruf[k]){if(c!==k&&!kapital)s.push("6");s.push(huruf[k])}
+      else if(c==='"'){s.push(kutip?"356":"236");kutip=!kutip}
+      else if(c==="("||c===")")s.push("2356");
+      else if(tanda[c])s.push(tanda[c][0]);
+    }
+    hasil.push(s);
+  }
+  return hasil;
+}
+function ubahLayar(){
+  tampil("Ubah Teks",`<p>Di sini kamu mengetik tulisan biasa, lalu braille-nya muncul otomatis.</p><label for="teks">Tulisan biasa</label><input id="teks"><p id="hasil"></p><button id="dengar">Dengarkan titik-titiknya</button>`,"sub");
+  $("teks").oninput=()=>$("hasil").textContent=sandi($("teks").value).map(k=>k.map(unicode).join("")).join(" ");
+  klik("dengar",()=>suara(sandi($("teks").value).map(k=>k.map(sebut).join(". ")).join(". spasi. ")||"Belum ada tulisan"));
+}
+function kembang(){
+  tampil("Perkembangan",`${Object.keys(semua).map(j=>`<div class="kartu"><h2>${ringkas(j)}</h2><p>${semua[j].filter(kuasai).map(x=>x.nama).join(", ")||"Belum ada."}</p></div>`).join("")}<p>Dikuasai berarti sudah benar pada percobaan pertama, baik membaca maupun menulis. Data tersimpan di perangkat ini saja.</p>`,"sub");
+}
+klik("kembali",()=>history.back());
+history.replaceState({p:0},"");
+for(const k of["besar","kontras"]){
+  const set=v=>{document.documentElement.classList.toggle(k,v);$(k).setAttribute("aria-pressed",v)};
+  set(simpanan.get(k)==="1");klik(k,()=>{const v=!document.documentElement.classList.contains(k);set(v);simpanan.set(k,v?"1":"0")});
+}
+masuk();
+</script>
+</body>
+</html>
